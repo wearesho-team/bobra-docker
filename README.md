@@ -70,12 +70,39 @@ its own layers on top.
 | `PUBLISH` | unset | Build every architecture and push. `force` republishes an existing tag. |
 | `PLATFORMS` | `linux/amd64,linux/arm64` | Architectures to publish. Overridden per image by `platforms` in its `meta.json`. |
 | `BUILDER` | `bobra` | Buildx builder to use. |
+| `ARCH` | unset | With `PUBLISH`: build only `amd64` or `arm64` and push it as `<tag>-<arch>` (see [CI releases](#ci-releases)). |
+| `MERGE` | unset | With `PUBLISH`: combine the `<tag>-<arch>` images into `<tag>` (see [CI releases](#ci-releases)). |
 | `CPU_MARCH_AMD64` | `x86-64-v3` | Baseline x86 instruction set for nginx. |
 | `CPU_MARCH_ARM64` | `armv8-a` | Baseline arm64 instruction set for nginx. |
 | `CPU_FLAGS` | unset | Replaces both baselines, e.g. `-march=native` for a single-host build. |
 
 Note that `-march=native` produces an image that only runs on the CPU that built
 it, which is why it is not the default.
+
+## CI releases
+Releases normally run in AWS CodePipeline, defined in [ci/pipeline.yml](./ci/pipeline.yml).
+A push to `master` that touches a `meta.json` starts it; images whose tag is
+already published are skipped, so only bumped tags are built.
+1. **Build**: two CodeBuild projects, one x86 and one ARM, run
+   `PUBLISH=1 ARCH=<arch> ./build` in parallel and push `<repo>:<tag>-<arch>`.
+2. **Publish**: `PUBLISH=1 MERGE=1 ./build` combines them into the multi-arch
+   `<repo>:<tag>` (and `:latest`) without rebuilding anything.
+
+To rerun, use "Release change" on the pipeline; set the `PUBLISH` variable to
+`force` to republish existing tags. A failed Build action can be retried alone.
+
+Deploy or update the stack (needs a Secrets Manager secret with JSON keys
+`username` and `token` of a Docker Hub account that can push to `bobra/*`):
+```bash
+aws cloudformation deploy --stack-name bobra-docker \
+    --template-file ci/pipeline.yml --capabilities CAPABILITY_IAM \
+    --parameter-overrides DockerHubSecretArn=<secret arn> [ConnectionArn=<connection arn>]
+```
+Without `ConnectionArn` the stack creates a GitHub connection, which stays pending
+until approved once in the console (Developer Tools → Connections). When
+approving, install the AWS Connector app on the organization with access to this
+repository only. The pipeline does not update itself: deploy again after
+changing `ci/pipeline.yml`. The buildspecs are read from the commit being built.
 
 ## Contents
 - [php](./php) - PHP Image for Bobra Backend
