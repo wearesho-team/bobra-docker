@@ -1,0 +1,16 @@
+# Builds and pushes every image whose tag is not published yet, for one
+# architecture only, as <repo>:<tag>-<arch> (see ./build).
+# Used by both architecture projects of ci/pipeline.yml. The project sets ARCH
+# and the Docker Hub credentials; the pipeline passes PUBLISH (1 or force).
+version: 0.2
+
+phases:
+  pre_build:
+    commands:
+      - echo "${DOCKERHUB_TOKEN}" | docker login --username "${DOCKERHUB_USERNAME}" --password-stdin
+      - docker buildx version
+      # Same builder name and driver as for a manual release (see README).
+      - docker buildx create --name bobra --driver docker-container --bootstrap
+  build:
+    commands:
+      - bash build

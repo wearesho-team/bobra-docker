@@ -1,0 +1,9 @@
+# Combines the <repo>:<tag>-<arch> images pushed by the architecture projects
+# into the multi-arch <repo>:<tag> (and :latest). Registry only, nothing is built.
+version: 0.2
+
+phases:
+  build:
+    commands:
+      - echo "${DOCKERHUB_TOKEN}" | docker login --username "${DOCKERHUB_USERNAME}" --password-stdin
+      - MERGE=1 bash build

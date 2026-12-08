@@ -11,6 +11,11 @@ BUILDER=${BUILDER:-bobra}
 #   docker run --privileged --rm tonistiigi/binfmt --install arm64
 DEFAULT_PLATFORMS=${PLATFORMS:-linux/amd64,linux/arm64}
 
+# CI publishing (see ci/), used together with PUBLISH; the final tag is checked
+# for skipping in both modes:
+#   ARCH=amd64|arm64  build only that architecture and push it as <tag>-<arch>
+#   MERGE=1           combine the <tag>-<arch> images into the multi-arch <tag>
+
 function docker_tag_exists() {
     # Reads the registry manifest. Unlike the old v1 API (removed by Docker Hub,
     # it now answers 410) this also understands multi-arch manifest lists.
@@ -61,6 +66,34 @@ function build_project() {
     TAGS=(-t "${IMAGE_TAG}")
     if [ "$(get_json_attribute ${META_FILE} latest)" != "false" ]; then
         TAGS+=(-t "${REPOSITORY}:latest")
+    fi;
+
+    if [[ -n ${PUBLISH} && -n ${MERGE} ]]; then
+        # Registry-only step: the per-architecture images pushed by the ARCH
+        # runs become one manifest list under the final tags. Nothing is built.
+        SOURCES=()
+        for PLATFORM in ${PROJECT_PLATFORMS//,/ }; do
+            if ! docker_tag_exists "${REPOSITORY}" "${TAG}-${PLATFORM#linux/}"; then
+                echo "Missing ${IMAGE_TAG}-${PLATFORM#linux/}, build it with ARCH first" > /dev/stderr;
+                exit 3;
+            fi;
+            SOURCES+=("${IMAGE_TAG}-${PLATFORM#linux/}")
+        done
+        echo ">> merging ${SOURCES[*]} into ${IMAGE_TAG}"
+        docker buildx imagetools create "${TAGS[@]}" "${SOURCES[@]}" || exit 3
+        return;
+    fi;
+
+    if [[ -n ${PUBLISH} && -n ${ARCH} ]]; then
+        if [[ ",${PROJECT_PLATFORMS}," != *",linux/${ARCH},"* ]]; then
+            echo ">> not built for linux/${ARCH}";
+            return;
+        fi;
+        # One architecture only, under its own tag and never as ":latest": the
+        # MERGE step publishes the final tags once every architecture is pushed.
+        PROJECT_PLATFORMS=linux/${ARCH}
+        IMAGE_TAG=${IMAGE_TAG}-${ARCH}
+        TAGS=(-t "${IMAGE_TAG}")
     fi;
 
     # CPU tuning overrides, forwarded to the ARGs declared in nginx/Dockerfile.

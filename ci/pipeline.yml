@@ -1,0 +1,250 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Multi-arch releases of the bobra Docker images. A push to the release branch
+  that touches a meta.json builds the new tags natively on x86 and ARM CodeBuild
+  and publishes them to Docker Hub as one multi-arch tag. See README, "CI releases".
+
+Parameters:
+  ConnectionArn:
+    Type: String
+    Default: ""
+    Description: >-
+      Existing CodeConnections GitHub connection that can read the repository.
+      Leave empty to create one (it stays PENDING until approved in the console).
+  DockerHubSecretArn:
+    Type: String
+    Description: Secrets Manager secret with JSON keys "username" and "token" (push access).
+  RepositoryId:
+    Type: String
+    Default: wearesho-team/bobra-docker
+  Branch:
+    Type: String
+    Default: master
+
+Conditions:
+  CreateConnection: !Equals [!Ref ConnectionArn, ""]
+
+Resources:
+  Connection:
+    Type: AWS::CodeConnections::Connection
+    Condition: CreateConnection
+    Properties:
+      ConnectionName: !Ref AWS::StackName
+      ProviderType: GitHub
+
+  ArtifactBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      LifecycleConfiguration:
+        Rules:
+          - Status: Enabled
+            ExpirationInDays: 30
+
+  LogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/codebuild/${AWS::StackName}
+      RetentionInDays: 30
+
+  BuildRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: codebuild.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: build
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt LogGroup.Arn
+              - Effect: Allow
+                Action: [s3:GetObject, s3:GetObjectVersion]
+                Resource: !Sub ${ArtifactBucket.Arn}/*
+              - Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: !Ref DockerHubSecretArn
+
+  PipelineRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: codepipeline.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: pipeline
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: [s3:GetObject, s3:GetObjectVersion, s3:PutObject, s3:PutObjectAcl]
+                Resource: !Sub ${ArtifactBucket.Arn}/*
+              - Effect: Allow
+                Action: [s3:GetBucketAcl, s3:GetBucketLocation, s3:GetBucketVersioning]
+                Resource: !GetAtt ArtifactBucket.Arn
+              - Effect: Allow
+                Action: [codebuild:StartBuild, codebuild:BatchGetBuilds]
+                Resource:
+                  - !GetAtt Amd64Project.Arn
+                  - !GetAtt Arm64Project.Arn
+                  - !GetAtt ManifestProject.Arn
+              # The connection may be able to read other repositories: this
+              # pipeline may use it for this one only. A connection is reachable
+              # under both service prefixes (older ones were created as
+              # codestar-connections), and a policy matches only its own prefix.
+              - Effect: Allow
+                Action: codeconnections:UseConnection
+                Resource:
+                  - !Sub ["arn:${AWS::Partition}:codeconnections:${AWS::Region}:${AWS::AccountId}:connection/${Id}", { Id: !Select [1, !Split ["connection/", !If [CreateConnection, !Ref Connection, !Ref ConnectionArn]]] }]
+                  - !Sub ["arn:${AWS::Partition}:codestar-connections:${AWS::Region}:${AWS::AccountId}:connection/${Id}", { Id: !Select [1, !Split ["connection/", !If [CreateConnection, !Ref Connection, !Ref ConnectionArn]]] }]
+                Condition:
+                  StringEquals: { codeconnections:FullRepositoryId: !Ref RepositoryId }
+              - Effect: Allow
+                Action: codestar-connections:UseConnection
+                Resource:
+                  - !Sub ["arn:${AWS::Partition}:codeconnections:${AWS::Region}:${AWS::AccountId}:connection/${Id}", { Id: !Select [1, !Split ["connection/", !If [CreateConnection, !Ref Connection, !Ref ConnectionArn]]] }]
+                  - !Sub ["arn:${AWS::Partition}:codestar-connections:${AWS::Region}:${AWS::AccountId}:connection/${Id}", { Id: !Select [1, !Split ["connection/", !If [CreateConnection, !Ref Connection, !Ref ConnectionArn]]] }]
+                Condition:
+                  StringEquals: { codestar-connections:FullRepositoryId: !Ref RepositoryId }
+
+  # One project per architecture: a pipeline action can override environment
+  # variables, but not the machine type or image.
+  Amd64Project:
+    Type: AWS::CodeBuild::Project
+    Properties:
+      Name: !Sub ${AWS::StackName}-amd64
+      ServiceRole: !GetAtt BuildRole.Arn
+      Source: { Type: CODEPIPELINE, BuildSpec: ci/buildspec-build.yml }
+      Artifacts: { Type: CODEPIPELINE }
+      TimeoutInMinutes: 120
+      Environment:
+        Type: LINUX_CONTAINER
+        ComputeType: BUILD_GENERAL1_LARGE
+        Image: aws/codebuild/amazonlinux-x86_64-standard:6.0
+        PrivilegedMode: true
+        EnvironmentVariables:
+          - { Name: ARCH, Value: amd64 }
+          - { Name: PUBLISH, Value: "1" }
+          - { Name: DOCKERHUB_USERNAME, Type: SECRETS_MANAGER, Value: !Sub "${DockerHubSecretArn}:username" }
+          - { Name: DOCKERHUB_TOKEN, Type: SECRETS_MANAGER, Value: !Sub "${DockerHubSecretArn}:token" }
+      LogsConfig:
+        CloudWatchLogs: { Status: ENABLED, GroupName: !Ref LogGroup, StreamName: amd64 }
+
+  Arm64Project:
+    Type: AWS::CodeBuild::Project
+    Properties:
+      Name: !Sub ${AWS::StackName}-arm64
+      ServiceRole: !GetAtt BuildRole.Arn
+      Source: { Type: CODEPIPELINE, BuildSpec: ci/buildspec-build.yml }
+      Artifacts: { Type: CODEPIPELINE }
+      TimeoutInMinutes: 120
+      Environment:
+        Type: ARM_CONTAINER
+        ComputeType: BUILD_GENERAL1_LARGE
+        Image: aws/codebuild/amazonlinux-aarch64-standard:4.0
+        PrivilegedMode: true
+        EnvironmentVariables:
+          - { Name: ARCH, Value: arm64 }
+          - { Name: PUBLISH, Value: "1" }
+          - { Name: DOCKERHUB_USERNAME, Type: SECRETS_MANAGER, Value: !Sub "${DockerHubSecretArn}:username" }
+          - { Name: DOCKERHUB_TOKEN, Type: SECRETS_MANAGER, Value: !Sub "${DockerHubSecretArn}:token" }
+      LogsConfig:
+        CloudWatchLogs: { Status: ENABLED, GroupName: !Ref LogGroup, StreamName: arm64 }
+
+  ManifestProject:
+    Type: AWS::CodeBuild::Project
+    Properties:
+      Name: !Sub ${AWS::StackName}-manifest
+      ServiceRole: !GetAtt BuildRole.Arn
+      Source: { Type: CODEPIPELINE, BuildSpec: ci/buildspec-manifest.yml }
+      Artifacts: { Type: CODEPIPELINE }
+      TimeoutInMinutes: 15
+      Environment:
+        Type: LINUX_CONTAINER
+        ComputeType: BUILD_GENERAL1_SMALL
+        Image: aws/codebuild/amazonlinux-x86_64-standard:6.0
+        PrivilegedMode: true # docker login goes through the daemon
+        EnvironmentVariables:
+          - { Name: PUBLISH, Value: "1" }
+          - { Name: DOCKERHUB_USERNAME, Type: SECRETS_MANAGER, Value: !Sub "${DockerHubSecretArn}:username" }
+          - { Name: DOCKERHUB_TOKEN, Type: SECRETS_MANAGER, Value: !Sub "${DockerHubSecretArn}:token" }
+      LogsConfig:
+        CloudWatchLogs: { Status: ENABLED, GroupName: !Ref LogGroup, StreamName: manifest }
+
+  Pipeline:
+    Type: AWS::CodePipeline::Pipeline
+    Properties:
+      Name: !Ref AWS::StackName
+      PipelineType: V2
+      # Back-to-back bumps run one after another, so a merge never picks up
+      # architecture tags pushed by another run.
+      ExecutionMode: QUEUED
+      RoleArn: !GetAtt PipelineRole.Arn
+      ArtifactStore: { Type: S3, Location: !Ref ArtifactBucket }
+      Variables:
+        - Name: PUBLISH
+          DefaultValue: "1"
+          Description: "force republishes tags that already exist"
+      Triggers:
+        - ProviderType: CodeStarSourceConnection
+          GitConfiguration:
+            SourceActionName: Source
+            Push:
+              - Branches: { Includes: [!Ref Branch] }
+                FilePaths: { Includes: ["**/meta.json"] }
+      Stages:
+        - Name: Source
+          Actions:
+            - Name: Source
+              ActionTypeId: { Category: Source, Owner: AWS, Provider: CodeStarSourceConnection, Version: "1" }
+              Configuration:
+                ConnectionArn: !If [CreateConnection, !Ref Connection, !Ref ConnectionArn]
+                FullRepositoryId: !Ref RepositoryId
+                BranchName: !Ref Branch
+                OutputArtifactFormat: CODE_ZIP
+              OutputArtifacts: [{ Name: Source }]
+        - Name: Build
+          Actions:
+            - Name: amd64
+              ActionTypeId: { Category: Build, Owner: AWS, Provider: CodeBuild, Version: "1" }
+              InputArtifacts: [{ Name: Source }]
+              Configuration:
+                ProjectName: !Ref Amd64Project
+                EnvironmentVariables: '[{"name":"PUBLISH","value":"#{variables.PUBLISH}","type":"PLAINTEXT"}]'
+            - Name: arm64
+              ActionTypeId: { Category: Build, Owner: AWS, Provider: CodeBuild, Version: "1" }
+              InputArtifacts: [{ Name: Source }]
+              Configuration:
+                ProjectName: !Ref Arm64Project
+                EnvironmentVariables: '[{"name":"PUBLISH","value":"#{variables.PUBLISH}","type":"PLAINTEXT"}]'
+        - Name: Publish
+          Actions:
+            - Name: manifest
+              ActionTypeId: { Category: Build, Owner: AWS, Provider: CodeBuild, Version: "1" }
+              InputArtifacts: [{ Name: Source }]
+              Configuration:
+                ProjectName: !Ref ManifestProject
+                EnvironmentVariables: '[{"name":"PUBLISH","value":"#{variables.PUBLISH}","type":"PLAINTEXT"}]'
+
+Outputs:
+  Pipeline:
+    Value: !Ref Pipeline
+  ConnectionArn:
+    Description: Approve it in the console if it was created by this stack.
+    Value: !If [CreateConnection, !Ref Connection, !Ref ConnectionArn]
