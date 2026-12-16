@@ -1,5 +1,5 @@
 {
   "repository": "bobra/nginx",
-  "tag": "1.31.4.4",
+  "tag": "1.31.4.5",
   "platforms": "linux/amd64,linux/arm64"
 }
