@@ -88,15 +88,16 @@ fallback to `index.html`. A site's `Dockerfile` copies its build output in:
 FROM bobra/nginx:1.31.4.4-static
 COPY . /static/
 ```
-For another fallback file or a base path, replace `static.conf` as well:
+A site under a base path copies its files there and points the fallback at its
+`index.html`; `static-fallback` takes any other fallback page the same way:
 ```dockerfile
 FROM bobra/nginx:1.31.4.4-static
-COPY . /static/
-COPY nginx/static.conf /etc/nginx/static.conf
+COPY . /static/pa/
+RUN static-fallback /pa/index.html
 ```
-[nginx/examples/static-base-path.conf](./nginx/examples/static-base-path.conf)
-is such a file for a site under `/app`. Both tags are built from the same
-compile, so bump `nginx/meta.json` and `nginx/static/meta.json` together.
+It fails the build if `static.conf` changed shape or the result does not pass
+`nginx -t`. Both tags are built from the same compile, so bump
+`nginx/meta.json` and `nginx/static/meta.json` together.
 
 ## CI releases
 Releases normally run in AWS CodePipeline, defined in [ci/pipeline.yml](./ci/pipeline.yml).
