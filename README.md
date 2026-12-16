@@ -79,6 +79,25 @@ its own layers on top.
 Note that `-march=native` produces an image that only runs on the CPU that built
 it, which is why it is not the default.
 
+## Static sites
+`bobra/nginx:<tag>-static` ([nginx/static](./nginx/static)) is the nginx image
+serving the files in `/static` through [static.conf](./nginx/config/static.conf):
+long-lived caching for hashed assets, revalidated HTML and JSON, and an SPA
+fallback to `index.html`. A site's `Dockerfile` copies its build output in:
+```dockerfile
+FROM bobra/nginx:1.31.4.4-static
+COPY . /static/
+```
+For another fallback file or a base path, replace `static.conf` as well:
+```dockerfile
+FROM bobra/nginx:1.31.4.4-static
+COPY . /static/
+COPY nginx/static.conf /etc/nginx/static.conf
+```
+[nginx/examples/static-base-path.conf](./nginx/examples/static-base-path.conf)
+is such a file for a site under `/app`. Both tags are built from the same
+compile, so bump `nginx/meta.json` and `nginx/static/meta.json` together.
+
 ## CI releases
 Releases normally run in AWS CodePipeline, defined in [ci/pipeline.yml](./ci/pipeline.yml).
 A push to `master` that touches a `meta.json` starts it; images whose tag is
@@ -107,6 +126,7 @@ changing `ci/pipeline.yml`. The buildspecs are read from the commit being built.
 ## Contents
 - [php](./php) - PHP Image for Bobra Backend
 - [nginx](./nginx) - Nginx Image using php-fpm for Bobra Backend
+- [nginx/static](./nginx/static) - Nginx Image serving a static site or SPA
 - [php-composer](./php/composer) - PHP Composer Image for dependencies installation using stage builds 
 
 ## Author

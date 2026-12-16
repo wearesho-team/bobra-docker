@@ -55,6 +55,14 @@ function build_project() {
     DOCKER_FILE=${DIRECTORY}/${DOCKER_FILE}
     TARGET=$(get_json_attribute ${META_FILE} target)
 
+    # Build context, relative to the project's directory as well, e.g.
+    # nginx/static builds from nginx/ to use its config/.
+    CONTEXT=$(get_json_attribute ${META_FILE} context)
+    if [ "${CONTEXT}" == "null" ]; then
+        CONTEXT=.
+    fi;
+    CONTEXT=${DIRECTORY}/${CONTEXT}
+
     # Per-image platform override, e.g. an image that only makes sense on amd64.
     PROJECT_PLATFORMS=$(get_json_attribute ${META_FILE} platforms)
     if [ "${PROJECT_PLATFORMS}" == "null" ]; then
@@ -114,7 +122,7 @@ function build_project() {
         docker buildx build --builder ${BUILDER} \
             "${TAGS[@]}" "${BUILD_ARGS[@]}" \
             --load \
-            -f ${DOCKER_FILE} ./${DIRECTORY} || exit 1
+            -f ${DOCKER_FILE} ./${CONTEXT} || exit 1
         return;
     fi;
 
@@ -130,7 +138,7 @@ function build_project() {
         "${TAGS[@]}" "${BUILD_ARGS[@]}" \
         --provenance=false \
         --push \
-        -f ${DOCKER_FILE} ./${DIRECTORY} || exit 2
+        -f ${DOCKER_FILE} ./${CONTEXT} || exit 2
 }
 
 if [[ -z ${1} ]]; then
