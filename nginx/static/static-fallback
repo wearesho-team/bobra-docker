@@ -1,0 +1,23 @@
+#!/bin/sh
+# Points the SPA fallback of static.conf at another file, for a site under a
+# base path (static-fallback /pa/index.html) or with another fallback page.
+# Run once at image build time; it fails the build when the config is not
+# what it expects.
+set -e
+
+CONF=/etc/nginx/static.conf
+FALLBACK=$1
+DEFAULT='try_files $uri $uri/ /index.html;'
+
+if ! printf '%s' "$FALLBACK" | grep -Eq '^/[A-Za-z0-9._/-]+$'; then
+    echo "usage: static-fallback /<path>, with only A-Z a-z 0-9 . _ / -" >&2
+    exit 64
+fi
+if ! grep -qF "$DEFAULT" "$CONF"; then
+    echo "static-fallback: '$DEFAULT' not found in $CONF" >&2
+    exit 1
+fi
+
+sed -i "s|try_files \$uri \$uri/ /index.html;|try_files \$uri \$uri/ $FALLBACK;|" "$CONF"
+grep -qF "try_files \$uri \$uri/ $FALLBACK;" "$CONF"
+nginx -t

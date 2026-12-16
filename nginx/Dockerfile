@@ -1,4 +1,4 @@
-FROM alpine:3.23
+FROM alpine:3.23 AS build
 
 LABEL maintainer="Wearesho Team <cto@wearesho.com>"
 
@@ -108,3 +108,14 @@ COPY config/ /etc/nginx/
 STOPSIGNAL SIGTERM
 
 CMD ["nginx", "-g", "daemon off;"]
+
+# bobra/nginx:<tag>-static (nginx/static): serves the files in /static through
+# static.conf instead of passing requests to php-fpm. It shares the build stage,
+# so both images come from one nginx compile per architecture.
+FROM build AS static
+COPY --chmod=755 static/static-fallback /usr/local/bin/static-fallback
+RUN sed -i 's/include php.conf;/include static.conf;/' /etc/nginx/nginx.conf \
+    && grep -q 'include static.conf;' /etc/nginx/nginx.conf \
+    && nginx -t
+
+FROM build
