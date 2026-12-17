@@ -2,7 +2,7 @@ FROM alpine:3.23 AS build
 
 LABEL maintainer="Wearesho Team <cto@wearesho.com>"
 
-ENV NGINX_VERSION=1.31.4
+ENV NGINX_VERSION=1.31.11
 ENV HEADERS_MORE_VERSION=0.40
 
 # --- Target architecture and CPU tuning --------------------------------------
