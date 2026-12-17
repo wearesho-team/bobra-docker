@@ -1,6 +1,6 @@
 # syntax = docker/dockerfile:experimental
 
-FROM php:8.5.12-alpine AS build
+FROM php:8.5.14-alpine AS build
 
 ENV PHP_CGI=no
 ENV PHP_DEBUG=no
