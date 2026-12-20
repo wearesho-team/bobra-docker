@@ -124,6 +124,11 @@ approving, install the AWS Connector app on the organization with access to this
 repository only. The pipeline does not update itself: deploy again after
 changing `ci/pipeline.yml`. The buildspecs are read from the commit being built.
 
+## Pull request builds
+The [Build](.github/workflows/build.yml) workflow builds every image a pull
+request touches, natively on amd64 and arm64 GitHub runners. Nothing is pushed.
+A change to `build` or to the workflow builds all of them.
+
 ## Contents
 - [php](./php) - PHP Image for Bobra Backend
 - [nginx](./nginx) - Nginx Image using php-fpm for Bobra Backend
