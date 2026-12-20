@@ -21,7 +21,8 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       LABEL: vulnerabilities
       # Pinned by digest: malicious Trivy images were pushed to Docker Hub in
-      # March 2026 (CVE-2026-33634).
+      # March 2026 (CVE-2026-33634). Docker Hub rather than ghcr.io because only
+      # it reports release dates, which the one-week delay in renovate.json needs.
       TRIVY_IMAGE: aquasec/trivy:0.76.0@sha256:2416d1f74045b57274df1a340eee6b510cacd73c66a6ccb8da092b117eb7d222
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -63,7 +64,7 @@ jobs:
               "" \
               "${table}" \
               "" \
-              "A rebuild picks up fixes for the packages the Dockerfile installs: give \`${dir}/meta.json\` the next revision of its tag (\`1.2.3\` → \`1.2.3.1\`) in a pull request; merging it publishes the image. Packages that come with the base image are only fixed by a newer base image or by an \`apk upgrade\` in the Dockerfile." \
+              "A rebuild picks up fixes for the packages the Dockerfile installs: give \`${dir}/meta.json\` the next revision of its tag (\`1.2.3\` → \`1.2.3.1\`) in a pull request; merging it publishes the image. Packages that come with the base image are only fixed by a newer base image (look for a pending Renovate PR) or by an \`apk upgrade\` in the Dockerfile." \
               "" \
               "Kept up to date by the daily [Scan](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/workflows/scan.yml) workflow, which closes this issue once the image is clean.")
 
