@@ -52,6 +52,8 @@ RUN set -x \
     && adduser -S -D -H -u 101 -h /var/cache/nginx -s /sbin/nologin -G nginx -g nginx nginx \
     && set -x \
     && tempDir="$(mktemp -d)" \
+    # Fixes for the base image's own packages that it does not ship yet.
+    && apk upgrade --no-cache \
     && apk add --no-cache --virtual .build-deps \
         gcc \
         libc-dev \

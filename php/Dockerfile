@@ -7,6 +7,8 @@ ENV PHP_DEBUG=no
 ENV PHP_PEAR=no
 
 RUN set -ex \
+    # Fixes for the base image's own packages that it does not ship yet.
+    && apk upgrade --no-cache \
     && apk add --no-cache --update \
         libgd libwebp libjpeg libpng freetype \
         zlib-dev zlib \
