@@ -1,6 +1,6 @@
 {
   "repository": "bobra/nginx",
-  "tag": "1.31.11-static",
+  "tag": "1.31.11.1-static",
   "platforms": "linux/amd64,linux/arm64",
   "latest": false,
   "dockerfile": "../Dockerfile",

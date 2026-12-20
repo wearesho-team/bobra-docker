@@ -85,13 +85,13 @@ serving the files in `/static` through [static.conf](./nginx/config/static.conf)
 long-lived caching for hashed assets, revalidated HTML and JSON, and an SPA
 fallback to `index.html`. A site's `Dockerfile` copies its build output in:
 ```dockerfile
-FROM bobra/nginx:1.31.11-static
+FROM bobra/nginx:1.31.11.1-static
 COPY . /static/
 ```
 A site under a base path copies its files there and points the fallback at its
 `index.html`; `static-fallback` takes any other fallback page the same way:
 ```dockerfile
-FROM bobra/nginx:1.31.11-static
+FROM bobra/nginx:1.31.11.1-static
 COPY . /static/pa/
 RUN static-fallback /pa/index.html
 ```
