@@ -137,6 +137,12 @@ CRITICAL vulnerabilities that have a fix, it keeps an issue labelled
 image is clean. Since the packages come from Alpine, an image can need a
 rebuild with a new revision tag even when no version in this repository changes.
 
+Each of those changes also sends a Telegram notice tagged `security`, with a
+button that opens the issue. It needs the repository secrets
+`TELEGRAM_BOT_API_KEY` and `TELEGRAM_CHAT_ID`; without them nothing is sent.
+`tag.security:<topic id>` in the repository variable `TELEGRAM_THREAD_MAP`
+sends the notices to their own forum topic.
+
 ## Updates
 [Renovate](https://docs.renovatebot.com/) checks every pinned version once a
 day ([workflow](.github/workflows/renovate.yml), [config](renovate.json)) and

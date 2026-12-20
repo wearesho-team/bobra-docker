@@ -2,7 +2,8 @@ name: Scan
 
 # Daily vulnerability scan of the published images, at the tags in meta.json.
 # Keeps one issue per image with fixable HIGH and CRITICAL findings, comments
-# when they change, and closes it once the image comes back clean. The packages
+# when they change, and closes it once the image comes back clean. Each of
+# those changes also sends a Telegram notice tagged "security". The packages
 # in the images come from Alpine, so they can need a rebuild while no version in
 # this repository changes.
 on:
@@ -24,14 +25,48 @@ jobs:
       # March 2026 (CVE-2026-33634). Docker Hub rather than ghcr.io because only
       # it reports release dates, which the one-week delay in renovate.json needs.
       TRIVY_IMAGE: aquasec/trivy:0.76.0@sha256:2416d1f74045b57274df1a340eee6b510cacd73c66a6ccb8da092b117eb7d222
+      # Sends one alarm notice through @horat1us/release-utils: red when
+      # findings appear or change, green once the image is clean.
+      NOTIFY: |
+        import { sendAlarmNotice } from "@horat1us/release-utils/notify";
+        const env = process.env;
+        const [organization, project] = env.GITHUB_REPOSITORY.split("/");
+        // "key:id,key:id" as an object; an unset variable means no topic.
+        const topics = (env.TELEGRAM_THREAD_MAP ?? "").split(/[\s,]+/).filter(Boolean)
+          .map((entry) => [entry.slice(0, entry.lastIndexOf(":")), entry.slice(entry.lastIndexOf(":") + 1)]);
+        const threadMap = topics.length ? Object.fromEntries(topics) : undefined;
+        await sendAlarmNotice({
+          name: env.NAME, state: env.STATE, previousState: env.PREVIOUS,
+          organization, project, tags: ["security"], alarmUrl: { url: env.URL, style: "button" },
+        }, { telegram: { botApiKey: env.TELEGRAM_BOT_API_KEY, chatId: env.TELEGRAM_CHAT_ID, threadMap } });
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npm install --prefix "${RUNNER_TEMP}/notify" --ignore-scripts --no-audit --no-fund @horat1us/release-utils@7.3.0
       # An explicit shell runs with pipefail: a failed Trivy run stops the job
       # instead of reading as a clean image, which would close its issue.
       - shell: bash
+        env:
+          TELEGRAM_BOT_API_KEY: ${{ secrets.TELEGRAM_BOT_API_KEY }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_THREAD_MAP: ${{ vars.TELEGRAM_THREAD_MAP }}
         run: |
+          # notify STATE PREVIOUS_STATE ISSUE_TITLE ISSUE_NUMBER. Without the
+          # Telegram secrets nothing is sent; a failed notice does not stop the scan.
+          notify() {
+            if [ -z "${TELEGRAM_BOT_API_KEY}" ] || [ -z "${TELEGRAM_CHAT_ID}" ]; then
+              return 0
+            fi
+            (cd "${RUNNER_TEMP}/notify" && STATE=$1 PREVIOUS=$2 NAME=$3 \
+                URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/issues/$4" \
+                node --input-type=module -e "${NOTIFY}" < /dev/null) \
+              || echo "::warning::The Telegram notice for issue #$4 was not sent"
+          }
+
           gh label create "${LABEL}" --force --color B60205 \
             --description "Fixable vulnerabilities in a published image"
           open=$(gh issue list --label "${LABEL}" --state open --limit 100 --json number,title,body)
@@ -70,16 +105,19 @@ jobs:
 
             issue=$(jq -c --arg title "${title}" 'map(select(.title == $title))[0] // empty' <<< "${open}")
             if [ -z "${issue}" ]; then
-              gh issue create --title "${title}" --label "${LABEL}" --body "${body}"
+              url=$(gh issue create --title "${title}" --label "${LABEL}" --body "${body}")
+              notify alarm ok "${title}" "${url##*/}"
             elif [ "$(jq -r .body <<< "${issue}" | tr -d '\r' | grep '^| ')" != "${table}" ]; then
               number=$(jq -r .number <<< "${issue}")
               gh issue edit "${number}" --body "${body}"
               gh issue comment "${number}" --body "The findings changed, see the updated list in the description."
+              notify alarm alarm "${title}" "${number}"
             fi
           done
 
           jq -r '.[] | [.number, .title] | @tsv' <<< "${open}" | while IFS=$'\t' read -r number title; do
             if ! printf '%s\n' "${reported[@]}" | grep -qxF "${title}"; then
               gh issue close "${number}" --comment "No longer reported: either the vulnerabilities are fixed in the published image, or its tag in meta.json moved on."
+              notify ok alarm "${title}" "${number}"
             fi
           done
