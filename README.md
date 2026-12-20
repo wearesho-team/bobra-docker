@@ -129,6 +129,14 @@ The [Build](.github/workflows/build.yml) workflow builds every image a pull
 request touches, natively on amd64 and arm64 GitHub runners. Nothing is pushed.
 A change to `build` or to the workflow builds all of them.
 
+## Vulnerability scan
+The [Scan](.github/workflows/scan.yml) workflow checks the published images (at
+the tags in `meta.json`) with Trivy every day. For each image with HIGH or
+CRITICAL vulnerabilities that have a fix, it keeps an issue labelled
+`vulnerabilities` open, comments when the findings change, and closes it once the
+image is clean. Since the packages come from Alpine, an image can need a
+rebuild with a new revision tag even when no version in this repository changes.
+
 ## Contents
 - [php](./php) - PHP Image for Bobra Backend
 - [nginx](./nginx) - Nginx Image using php-fpm for Bobra Backend
