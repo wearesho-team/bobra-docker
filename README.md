@@ -177,6 +177,16 @@ new tag together, and so do bobra/nginx and its `-static` variant.
 bobra/php-composer is tagged with the PHP version inside the composer image.
 `./sync` also updates the sha256 of the xdebug tarball when its version changes.
 
+### Review notices
+The [Review notice](.github/workflows/review-notice.yml) workflow sends a
+Telegram notice when a bot opens a pull request, with a button that opens it.
+Pull requests opened by people, drafts and forks send nothing.
+
+It needs the repository secrets `TELEGRAM_BOT_API_KEY` and `TELEGRAM_CHAT_ID`;
+without them the workflow passes and sends nothing. The optional repository
+variable `TELEGRAM_THREAD_MAP` picks a forum topic, e.g. `tag.review:55`. See
+[telegram-notify-deploy](https://github.com/horat1us-oss/release-utils/blob/master/docs/telegram-notify.md).
+
 ### Setup
 Renovate pushes with a GitHub App token: PRs pushed with the workflow's own
 `GITHUB_TOKEN` would not trigger the Build workflow.

@@ -1,0 +1,49 @@
+name: Review notice
+
+# Tells the Telegram chat that an automated pull request, such as a Renovate
+# update, waits for a review. Merging one publishes its new image tag (see
+# "CI releases" in the README), so the review is the approval of the release.
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review]
+
+permissions: {}
+
+jobs:
+  notify:
+    # Only pull requests opened by a bot. Those from forks get no secrets, and
+    # drafts are not ready yet.
+    if: >-
+      ${{ github.event.pull_request.user.type == 'Bot'
+      && !github.event.pull_request.draft
+      && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Send the Telegram notice
+        env:
+          TELEGRAM_BOT_API_KEY: ${{ secrets.TELEGRAM_BOT_API_KEY }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_THREAD_MAP: ${{ vars.TELEGRAM_THREAD_MAP }}
+          # The notice describes the pull request instead of the merge commit
+          # the run is for: its title, author, branch and newest commit. With
+          # these given the notifier needs no checkout.
+          GIT_COMMIT_MESSAGE: ${{ github.event.pull_request.title }}
+          GIT_COMMIT_AUTHOR: ${{ github.event.pull_request.user.login }}
+          RELEASE_COMMIT: ${{ github.event.pull_request.head.sha }}
+          RELEASE_URL: ${{ github.event.pull_request.html_url }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          npm_config_ignore_scripts: "true"
+        run: |
+          if [ -z "${TELEGRAM_BOT_API_KEY}" ] || [ -z "${TELEGRAM_CHAT_ID}" ]; then
+            echo "::notice::TELEGRAM_BOT_API_KEY or TELEGRAM_CHAT_ID is not set, so no Telegram notice is sent"
+            exit 0
+          fi
+          # GITHUB_REF_NAME is "<number>/merge" for a pull request.
+          GITHUB_REF_NAME="${HEAD_REF}" \
+            npx --yes --package @horat1us/release-utils@7.3.0 telegram-notify-deploy \
+              --release-type=package --tags=review --status=waiting --url-style=button \
+              "--step=Pull request / Review" \
+              "--note=Review and approve. Merging publishes the new image tag."
