@@ -61,7 +61,7 @@
       "groupName": "CI tooling",
       "commitMessagePrefix": "ci:",
       "separateMinorPatch": false,
-      "schedule": ["* 0-5 * * 1"],
+      "schedule": ["* * * * 1"],
       "minimumReleaseAge": "7 days"
     },
     {
